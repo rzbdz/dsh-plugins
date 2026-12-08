@@ -27,6 +27,8 @@ import { bootstrap } from '../src/bootstrap.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
 export const SELF_PACKAGE_DIR = resolve(here, '..')
+/** The distribution root containing this package: `<root>/src/dsh-plugins-jzdist`. */
+export const SELF_DIST_ROOT = resolve(SELF_PACKAGE_DIR, '..', '..')
 
 /** Find the distribution root: `--home`, `$DSH_JZ_HOME`, then the nearest manifest above cwd. */
 export function findHome(explicit) {
@@ -53,6 +55,7 @@ Commands:
   bootstrap <url>         Fresh machine: clone <url>, install this plugin, sync
   init [dir]              Scaffold a manifest (+ .gitignore, plugins/) in dir
   add <name>              Print a [[plugin]] entry to paste into the manifest
+  pin [id...]             Record each checkout's current commit as its rev
   doctor                  Check dsh, pnpm, git, profiles and every checkout
   install [--profile P]   Add this distribution as a plugin of profile P
   launch [--profile P]    sync, then boot the profile (extra args pass through)
@@ -111,6 +114,11 @@ function onlyIds(flags) {
 
 function main(argv) {
   const { command, args, flags } = parseArgs(argv)
+  // The distribution lives in this package's repository; running from any
+  // other directory (a service, a scheduler, a wrapper script) must still
+  // find its manifest.
+  flags.home ??= SELF_DIST_ROOT
+  if (flags.home !== undefined) process.env.DSH_JZ_HOME ??= flags.home
   if (command === undefined || flags.help === true || command === 'help') {
     process.stdout.write(HELP)
     return 0
@@ -122,6 +130,7 @@ function main(argv) {
     case 'bootstrap': return cmdBootstrap(args, flags)
     case 'init': return cmdInit(args, flags)
     case 'add': return cmdAdd(args, flags)
+    case 'pin': return cmdPin(args, flags)
     case 'doctor': return cmdDoctor(flags)
     case 'install': return cmdInstall(flags)
     case 'launch': return cmdLaunch(flags)
@@ -251,6 +260,40 @@ rows = [
   return 0
 }
 
+/**
+ * Write the checked-out commit of each git plugin back into the manifest.
+ *
+ * The manifest is the distribution's lockfile: a branch name moves, a commit
+ * does not. Pin after upgrading a plugin, commit the manifest, and every
+ * machine restores that exact tree.
+ */
+function cmdPin(args, flags) {
+  const distribution = loadDistribution(flags)
+  const manifestPath = join(distribution.root, MANIFEST_NAME)
+  let text = readFileSync(manifestPath, 'utf8')
+  const only = args.length > 0 ? args : onlyIds(flags)
+  const pinned = []
+  for (const plugin of distribution.plugins) {
+    if (plugin.kind !== 'git') continue
+    if (only !== undefined && !only.includes(plugin.id)) continue
+    const dir = join(machinePluginsDir(distribution), plugin.name)
+    if (!existsSync(join(dir, '.git'))) { process.stderr.write(`! ${plugin.id}: not synced\n`); continue }
+    const head = gitOut(dir, ['rev-parse', 'HEAD'])
+    if (head === '') { process.stderr.write(`! ${plugin.id}: cannot read HEAD\n`); continue }
+    const pattern = new RegExp(`(\\[\\[plugin\\]\\][^\\[]*?id = "${plugin.id}"[\\s\\S]*?rev = )"[^"]*"`)
+    const next = text.replace(pattern, `$1"${head}"`)
+    if (next === text) {
+      process.stderr.write(`! ${plugin.id}: no rev line to pin in ${MANIFEST_NAME}\n`)
+      continue
+    }
+    text = next
+    pinned.push(`${plugin.id} -> ${head.slice(0, 12)}`)
+  }
+  if (pinned.length > 0 && flags.dryRun !== true) writeFileSync(manifestPath, text)
+  for (const line of pinned) process.stdout.write(`${flags.dryRun ? '~' : '+'} ${line}\n`)
+  return pinned.length > 0 ? 0 : 1
+}
+
 function cmdDoctor(flags) {
   const checks = []
   const add = (ok, label, detail) => checks.push({ ok, label, detail })
@@ -359,7 +402,10 @@ function cmdLaunch(flags) {
   for (const problem of result.problems) process.stderr.write(`! ${problem}\n`)
   const args = ['--profile', profile, ...flags.passthrough]
   process.stdout.write(`$ dsh ${args.join(' ')}\n`)
-  const child = spawnSync('dsh', args, { stdio: 'inherit' })
+  // `exec` (via a shell) so the launcher is replaced by the app: a supervisor
+  // then tracks the real process, and signals reach it directly.
+  const command = ['dsh', ...args].map((part) => (/^[\w@%+=:,./-]+$/.test(part) ? part : JSON.stringify(part))).join(' ')
+  const child = spawnSync('exec ' + command, { shell: true, stdio: 'inherit' })
   return child.status ?? 1
 }
 

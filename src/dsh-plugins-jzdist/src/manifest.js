@@ -114,6 +114,9 @@ export function validateManifest(raw, origin = 'manifest') {
   const fail = (message) => { throw new ManifestError(`${origin}: ${message}`) }
   if (!isPlainObject(raw)) fail('the document must be a TOML table')
 
+  const profiles = optionalStringArray(raw, 'profiles', 'manifest', fail)
+  const keepRows = optionalBoolean(raw, 'keep_rows', 'manifest', fail)
+
   const sourcesRaw = raw.source === undefined ? [] : Array.isArray(raw.source) ? raw.source : [raw.source]
   const sources = sourcesRaw.map((entry, index) => validateSource(entry, `source[${index}]`, fail))
   if (sources.length === 0) fail('at least one [source] is required')
@@ -184,7 +187,7 @@ export function validateManifest(raw, origin = 'manifest') {
     return plugin
   })
 
-  return { sources, repos, plugins, origin }
+  return { sources, repos, plugins, origin, profiles, keepRows }
 }
 
 function validateSource(entry, where, fail) {
@@ -267,6 +270,10 @@ export class Distribution {
     this.plugins = manifest.plugins
     this.repos = manifest.repos
     this.sources = manifest.sources
+    /** Profiles the distribution restores, in order. */
+    this.declaredProfiles = manifest.profiles
+    /** Force static rows even in a profile that carries the distribution plugin. */
+    this.keepRows = manifest.keepRows === true
   }
 
   /** Load one distribution; included repositories are loaded by federation.js. */
@@ -318,9 +325,10 @@ export class Distribution {
     return this.plugins.filter((plugin) => plugin.profiles.includes(profile))
   }
 
-  /** Every profile any plugin is assigned to. */
+  /** Every profile the distribution touches: declared first, then per-plugin. */
   profiles() {
-    return [...new Set(this.plugins.flatMap((plugin) => plugin.profiles))]
+    const declared = this.declaredProfiles ?? []
+    return [...new Set([...declared, ...this.plugins.flatMap((plugin) => plugin.profiles)])]
   }
 }
 

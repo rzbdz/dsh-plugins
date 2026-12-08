@@ -57,7 +57,7 @@ export function bootstrap(url, options) {
   step('git', 'ok', 'available')
 
   if (dryRun) {
-    log(`  would clone ${url} into ${distributionsHome()} and sync profile ${profile}`)
+    log(`  would clone ${url} into ${distributionsHome()} and sync profiles ${profile}`)
     return { problems: [], profile, dryRun: true }
   }
 
@@ -71,19 +71,30 @@ export function bootstrap(url, options) {
     return { problems: [String(error)], profile }
   }
 
-  // 3. install this package into the profile
+  // 3. install this package into every profile the distribution restores
+  let distribution
   try {
-    installSelf(home, profile, options.packageDir, log)
-    step('plugin', 'ok', `dsh-plugins-jzdist in profile "${profile}"`)
+    distribution = Distribution.load(home)
   } catch (error) {
-    step('plugin', 'fail', error instanceof Error ? error.message : String(error))
-    problems.push(String(error))
+    step('manifest', 'fail', error instanceof Error ? error.message : String(error))
+    return { problems: [String(error)], profile }
   }
+  const profiles = distribution.profiles()
+  const installed = []
+  for (const name of profiles) {
+    try {
+      installSelf(home, name, options.packageDir, log)
+      installed.push(name)
+    } catch (error) {
+      step(`plugin ${name}`, 'fail', error instanceof Error ? error.message : String(error))
+      problems.push(String(error))
+    }
+  }
+  if (installed.length > 0) step('plugin', 'ok', `dsh-plugins-jzdist in ${installed.join(', ')}`)
 
-  // 4. sync sources and wiring
+  // 4. sync sources and wiring, one pass over every profile
   try {
-    const distribution = Distribution.load(home)
-    const planned = plan(distribution, { profile })
+    const planned = plan(distribution)
     const result = apply(distribution, planned, { log: (line) => log(`  ${line.trim()}`) })
     problems.push(...result.problems)
     step('sync', result.problems.length === 0 ? 'ok' : 'fail', `${result.changed.length} change(s)`)
@@ -92,19 +103,20 @@ export function bootstrap(url, options) {
     problems.push(String(error))
   }
 
-  // 5. profile dependencies
-  try {
-    const dir = join(dshProfilesDir(), profile)
-    if (!existsSync(join(dir, 'package.json'))) throw new Error(`profile "${profile}" was not initialized`)
-    const install = spawnSync('pnpm', ['install', '--silent'], { cwd: dir, encoding: 'utf8' })
-    if (install.status !== 0) throw new Error((install.stderr || '').trim() || `pnpm exited ${install.status}`)
-    step('profile', 'ok', 'dependencies installed')
-  } catch (error) {
-    step('profile', 'fail', error instanceof Error ? error.message : String(error))
-    problems.push(String(error))
+  // 5. resolve each profile's new links
+  for (const name of installed) {
+    try {
+      const dir = join(dshProfilesDir(), name)
+      const install = spawnSync('pnpm', ['install', '--silent'], { cwd: dir, encoding: 'utf8' })
+      if (install.status !== 0) throw new Error((install.stderr || '').trim() || `pnpm exited ${install.status}`)
+      step(`profile ${name}`, 'ok', 'dependencies installed')
+    } catch (error) {
+      step(`profile ${name}`, 'fail', error instanceof Error ? error.message : String(error))
+      problems.push(String(error))
+    }
   }
 
-  return { problems, profile, home }
+  return { problems, profile, profiles, home }
 }
 
 /** Clone a distribution to its home, or fast-forward an existing clone. */

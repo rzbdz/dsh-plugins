@@ -109,7 +109,7 @@ export function plan(distribution, options = {}) {
     const targets = plugin.profiles.filter((profile) => existsSync(join(profilesDir, profile, 'package.json')))
     for (const profile of plugin.profiles) {
       if (!targets.includes(profile)) {
-        steps.push({ action: 'profile-missing', plugin: plugin.id, detail: `profile "${profile}" is not initialized (run: dsh plugin --profile ${profile} add ${plugin.package})` })
+        steps.push({ action: 'init-profile', plugin: plugin.id, detail: `profile "${profile}" will be initialized from its shipped template`, profiles: [profile] })
       }
     }
 
@@ -249,6 +249,33 @@ export function apply(distribution, planned, options = {}) {
   }
 
   mkdirSync(planned.pluginsDir, { recursive: true })
+
+  // Profiles a plugin names but that do not exist yet: `dsh plugin ... add`
+  // applies the shipped template (base + web-app for "web"), so a fresh
+  // machine ends up with the same profile shape as a configured one.
+  const initProfiles = new Set(planned.steps.filter((step) => step.action === 'init-profile').flatMap((step) => step.profiles ?? []))
+  // Profile initialization needs a concrete spec to run `dsh plugin add`, and
+  // the profile must remember which package provides its template. A bundle
+  // plugin declares itself; a row plugin needs a package name that exists.
+  const initializers = new Map()
+  for (const plugin of distribution.plugins) {
+    for (const profile of plugin.profiles) {
+      if (!initProfiles.has(profile)) continue
+      if (plugin.bundle || !initializers.has(profile)) initializers.set(profile, plugin)
+    }
+  }
+  for (const [profile, plugin] of initializers) {
+    const dir = join(planned.profilesDir, profile)
+    if (existsSync(join(dir, 'package.json'))) continue
+    if (options.dryRun === true) { log(`  ~ init profile ${profile}`); continue }
+    const add = spawnSync('dsh', ['plugin', '--profile', profile, 'add', plugin.package], { encoding: 'utf8' })
+    if (add.status !== 0) {
+      problems.push(`profile ${profile}: initialization failed: ${(add.stderr || add.stdout || '').trim()}`)
+      continue
+    }
+    log(`  + initialized profile ${profile} (${plugin.package} template)`)
+    changed.push(`profile:${profile}:init`)
+  }
 
   for (const plugin of distribution.plugins) {
     const steps = byPlugin.get(plugin.id)
@@ -390,7 +417,9 @@ function wireProfile(distribution, profileDir, profileName, plugins, pluginsDir,
   }
   // Plugins that left the manifest: drop their profile link, their managed
   // rows and their checkout. Only paths this tool owns are touched.
-  const managedNames = new Set(plugins.map((plugin) => plugin.name))
+  // Orphans are judged against the whole distribution, not this profile's
+  // subset: a checkout belonging to another profile is not an orphan.
+  const managedNames = new Set(distribution.plugins.map((plugin) => plugin.name))
   for (const entry of readdirSync(pluginsDir, { withFileTypes: true })) {
     if (!entry.isDirectory() || managedNames.has(entry.name) || entry.name.startsWith('.')) continue
     const orphan = join(pluginsDir, entry.name)
@@ -417,7 +446,7 @@ function wireProfile(distribution, profileDir, profileName, plugins, pluginsDir,
   // so the static block would only duplicate it: the block is emptied.
   const patchPath = join(profileDir, 'cordis.patch.yml')
   const before = existsSync(patchPath) ? readFileSync(patchPath, 'utf8') : '[]\n'
-  const runtimeMounted = manifest.dependencies['dsh-plugins-jzdist'] !== undefined
+  const runtimeMounted = manifest.dependencies['dsh-plugins-jzdist'] !== undefined && !distribution.keepRows
   const rows = runtimeMounted ? [] : renderRows(distribution, plugins, profileDir, pluginsDir)
   // A row id may already be declared outside the managed block (an older
   // hand-written entry). dsh refuses a duplicate id whose name differs, and a
@@ -550,8 +579,8 @@ export function renderPlan(distribution, planned) {
   lines.push(`  plugins   ${planned.pluginsDir}`)
   lines.push(`  profiles  ${planned.profilesDir}`)
   lines.push('')
-  const order = ['clone', 'install', 'retarget', 'update', 'link', 'rows', 'warn', 'profile-missing']
-  const glyph = { clone: '+', update: '~', install: '+', retarget: '~', link: '+', rows: '+', warn: '!', 'profile-missing': '!' }
+  const order = ['init-profile', 'clone', 'install', 'retarget', 'update', 'link', 'rows', 'warn']
+  const glyph = { 'init-profile': '+', clone: '+', update: '~', install: '+', retarget: '~', link: '+', rows: '+', warn: '!' }
   for (const action of order) {
     const steps = planned.steps.filter((step) => step.action === action)
     for (const step of steps) lines.push(`  ${glyph[action] ?? ' '} [${step.plugin}] ${step.detail}`)

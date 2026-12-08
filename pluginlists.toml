@@ -14,6 +14,20 @@
 # tree, edit files under ./plugins/<name>/ directly — sync uses
 # `git merge --ff-only` and never touches a dirty checkout.
 
+# Distribution-wide settings applied to every synced profile.
+#
+#   profiles      profiles this distribution restores on a fresh machine
+#                 (`dsh-jz bootstrap` initializes each one, `dsh-jz sync`
+#                 without --profile touches all of them)
+#   keep_rows     opt out of runtime mounting: the profile patch layer then
+#                 carries the rows statically (for profiles where the
+#                 distribution plugin is not installed)
+#
+# `rev` values are concrete commits, not branches: `dsh-jz pin` writes the
+# checked-out commit back here after an upgrade, so this file is the lockfile.
+profiles = ["web", "dsh-tui"]
+# keep_rows = false
+
 [source]
 id = "jzdist"
 name = "JZ DSH plugin distribution"
@@ -34,3 +48,22 @@ profiles = ["web"]
 rows = [
   { id = "dsh-cnstock-widget", name = "file:./lib/entry.js?jz=cnstock-widget" },
 ]
+
+# ---------------------------------------------------------------------------
+# dsh-TUI — the interactive terminal interface.
+#
+# This is a *bundle*, not a row: it ships its own cordis.patch.yml, so it is
+# recorded in the profile's `dsh.profile.bundles` and composes its own layers
+# (base -> tui patch -> user patch). It therefore owns a profile of its own
+# instead of sharing `web`.
+[[plugin]]
+id = "dsh-tui"
+package = "@deepseek-harness-tui/dsh-tui"
+kind = "git"
+repo = "https://github.com/ccch1mneyyy/dsh-TUI.git"
+origin = "https://github.com/ccch1mneyyy/dsh-TUI"
+rev = "v0.20.2"
+path = "."
+name = "dsh-tui"
+profiles = ["dsh-tui"]
+bundle = true
