@@ -134,17 +134,26 @@ function sourceIdFrom(url) {
   return base.slice(base.lastIndexOf('/') + 1).replace(/[^a-z0-9._-]/gi, '-') || 'dsh-plugins'
 }
 
-/** Link this package into a profile and record it in the patch layer. */
+/**
+ * Link this package into a profile and record it in the patch layer.
+ *
+ * An absent profile is initialized through the official `dsh plugin` command,
+ * which applies the shipped template for that profile name (`web` gets
+ * base + web-app) and installs pnpm's view of it in one step.
+ */
 export function installSelf(home, profile, packageDir, log) {
   const profileDir = join(dshProfilesDir(), profile)
-  if (!existsSync(join(profileDir, 'package.json'))) {
-    throw new Error(`profile "${profile}" is not initialized; run: dsh plugin --profile ${profile} add dsh-base first`)
-  }
+  const missing = !existsSync(join(profileDir, 'package.json'))
+  const add = spawnSync('dsh', ['plugin', '--profile', profile, 'add', `link:${packageDir}`], { encoding: 'utf8' })
+  if (add.status !== 0) throw new Error((add.stderr || add.stdout || '').trim() || `dsh plugin add exited ${add.status}`)
+  if (missing) log(`  ${profile}: initialized from the shipped profile template`)
+
   const manifestPath = join(profileDir, 'package.json')
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
   manifest.dependencies ??= {}
-  const relative = toLinkSpec(profileDir, packageDir)
-  manifest.dependencies['dsh-plugins-jzdist'] = relative
+  // `dsh plugin add` records the spec it was given; normalize it to a relative
+  // link so the profile stays portable inside the same machine.
+  manifest.dependencies['dsh-plugins-jzdist'] = toLinkSpec(profileDir, packageDir)
   manifest.jzDist = { ...(manifest.jzDist ?? {}), home }
   writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
 
@@ -167,7 +176,7 @@ export function installSelf(home, profile, packageDir, log) {
     const updated = text.replace(/(# dsh-plugins-jzdist: the distribution plugin itself[\s\S]*?home: )"[^"]*"/, `$1${JSON.stringify(home)}`)
     if (updated !== text) writeFileSync(patchPath, updated)
   }
-  log(`  ${profile}: dsh-plugins-jzdist -> ${relative}`)
+  log(`  ${profile}: dsh-plugins-jzdist -> ${toLinkSpec(profileDir, packageDir)}`)
 }
 
 function toLinkSpec(profileDir, packageDir) {
