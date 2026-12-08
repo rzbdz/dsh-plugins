@@ -606,3 +606,27 @@ export function shadowOutsideBlock(text, ids, distribution, managedNames) {
   }
   return { text: out.join('\n') + tail, changes }
 }
+
+/**
+ * Append a top-level patch block to a profile patch layer, keeping comments.
+ *
+ * A freshly initialized profile's layer is a comment header plus a bare `[]`.
+ * Appending entries to that document would make it `[]` followed by `- ...`,
+ * which is not valid YAML, so the empty-array line is dropped first.
+ */
+export function appendPatchBlock(text, block) {
+  const withoutEmpty = text
+    .split('\n')
+    .filter((line) => line.trim() !== '[]')
+    .join('\n')
+    .replace(/\s*$/, '')
+  return `${withoutEmpty}\n\n${block}`
+}
+
+/** Whether a patch layer holds no entries (comments and `[]` only). */
+export function isEmptyPatchLayer(text) {
+  return text.split('\n').every((line) => {
+    const trimmed = line.trim()
+    return trimmed === '' || trimmed === '[]' || trimmed.startsWith('#')
+  })
+}

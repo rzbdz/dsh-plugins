@@ -21,7 +21,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Distribution, MANIFEST_NAME, describePlugin } from '../src/manifest.js'
-import { apply, dshVersion, dshProfilesDir, hasCommand, machinePluginsDir, plan, renderPlan } from '../src/apply.js'
+import { appendPatchBlock, apply, dshVersion, dshProfilesDir, hasCommand, machinePluginsDir, plan, renderPlan } from '../src/apply.js'
 import { loadFederation } from '../src/federation.js'
 import { bootstrap } from '../src/bootstrap.js'
 
@@ -328,7 +328,7 @@ function cmdInstall(flags) {
     const marker = '# dsh-plugins-jzdist: the distribution plugin itself'
     if (!text.includes(marker)) {
       const block = `${marker}\n- insert:\n    - id: jz-dist\n      name: ${JSON.stringify('dsh-plugins-jzdist')}\n      config:\n        home: ${JSON.stringify(distribution.root)}\n`
-      writeFileSync(patchPath, text.trim() === '[]' ? block : `${text.replace(/\s*$/, '')}\n\n${block}`)
+      writeFileSync(patchPath, appendPatchBlock(text, block))
     }
     process.stdout.write(`installed dsh-plugins-jzdist into profile "${profile}"\n`)
     // 4) Bring the declared plugins in.

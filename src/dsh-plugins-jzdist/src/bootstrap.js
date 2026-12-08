@@ -22,7 +22,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { Distribution, MANIFEST_NAME } from './manifest.js'
-import { apply, dshProfilesDir, dshVersion, hasCommand, plan } from './apply.js'
+import { appendPatchBlock, apply, dshProfilesDir, dshVersion, hasCommand, plan } from './apply.js'
 
 /** Where a bootstrap keeps cloned distributions: `$DSH_PLUGINS_REPOS`, else `~/.dsh-plugins`. */
 export function distributionsHome(env = process.env) {
@@ -170,7 +170,7 @@ export function installSelf(home, profile, packageDir, log) {
       `        home: ${JSON.stringify(home)}`,
       '',
     ].join('\n')
-    writeFileSync(patchPath, text.trim() === '[]' ? block : `${text.replace(/\s*$/, '')}\n\n${block}`)
+    writeFileSync(patchPath, appendPatchBlock(text, block))
   } else {
     // Refresh the recorded home in an already installed block.
     const updated = text.replace(/(# dsh-plugins-jzdist: the distribution plugin itself[\s\S]*?home: )"[^"]*"/, `$1${JSON.stringify(home)}`)

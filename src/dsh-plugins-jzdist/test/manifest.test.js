@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { Distribution, MANIFEST_NAME, ManifestError, describePlugin, validateManifest } from '../src/manifest.js'
-import { renderPlan, spliceBlock } from '../src/apply.js'
+import { appendPatchBlock, isEmptyPatchLayer, renderPlan, spliceBlock } from '../src/apply.js'
 
 function valid() {
   return {
@@ -117,5 +117,22 @@ test('spliceBlock replaces the managed region and keeps surrounding text', () =>
 test('spliceBlock on an empty manifest keeps a comment header', () => {
   const after = spliceBlock('[]\n', ['- insert:', '    - id: x'])
   assert.match(after, /managed rows/)
+  assert.match(after, /- id: x/)
+})
+
+test('appending to a template layer drops its empty-array document', () => {
+  const template = '# Your patch layer for this dsh profile.\n# overrides, disables, and insert lists.\n[]\n'
+  assert.equal(isEmptyPatchLayer(template), true)
+  const after = appendPatchBlock(template, '- insert:\n    - id: jz-dist\n')
+  assert.doesNotMatch(after, /^\[\]$/m)
+  assert.match(after, /# overrides, disables/)
+  assert.match(after, /- id: jz-dist/)
+})
+
+test('appending to a layer with entries keeps them', () => {
+  const text = '# header\n- id: llm-deepseek\n  config:\n    model: keep-me\n'
+  assert.equal(isEmptyPatchLayer(text), false)
+  const after = appendPatchBlock(text, '- insert:\n    - id: x\n')
+  assert.match(after, /model: keep-me/)
   assert.match(after, /- id: x/)
 })
