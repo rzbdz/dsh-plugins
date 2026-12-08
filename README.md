@@ -42,10 +42,12 @@ repository.
 Requirements: Node `^22.19 || >=24`, `dsh`, `git`, `pnpm` ≥ 10.
 
 ```sh
-# One command on a fresh machine: clone the distribution, install the plugin, sync everything.
-npx dsh-plugins-jzdist bootstrap git@github.com:rzbdz/dsh-plugins.git --profile web
+# One command on a fresh machine: clone the distribution, install the plugin,
+# initialize every declared profile, sync everything.
+npx dsh-plugins-jzdist bootstrap git@github.com:rzbdz/dsh-plugins.git
 
-dsh --profile web
+dsh --profile web        # the Web GUI
+dsh --profile dsh-tui    # the terminal UI
 ```
 
 Already have a checkout? From the repository root:
@@ -70,15 +72,21 @@ a `bin/dsh-jz` wrapper so `./bin/dsh-jz` works from a clone.
 | `dsh-jz sync` | Clone/fast-forward sources, write profile links and rows |
 | `dsh-jz doctor` | Check dsh, git, pnpm, profiles, checkouts |
 | `dsh-jz install --profile P` | Make this repository the profile's distribution plugin |
-| `dsh-jz bootstrap <url> --profile P` | Fresh machine: clone, install, sync, resolve |
+| `dsh-jz bootstrap <url>` | Fresh machine: clone, initialize every declared profile, sync, resolve |
+| `dsh-jz pin [id]` | Record each checkout's commit as its `rev` (the manifest is the lockfile) |
 | `dsh-jz launch --profile P -- <args>` | Sync if needed, then boot `dsh --profile P` |
 
 Every command accepts `--dry-run`, `--only <id,id>`, `--profile <name>` and `--home <dir>`.
 
 ## The manifest
 
-`pluginlists.toml` at the repository root. One `[source]` (where plugins come from), optional
-`[[repo]]` entries (other distributions to include), and one `[[plugin]]` per plugin.
+`pluginlists.toml` at the repository root. Top-level `profiles` names what a fresh machine
+restores; one `[source]` says where plugins come from; optional `[[repo]]` entries include other
+distributions; one `[[plugin]]` per plugin.
+
+```toml
+profiles = ["web", "dsh-tui"]   # every profile this distribution restores
+```
 
 ```toml
 [source]
@@ -98,6 +106,16 @@ profiles = ["web"]             # profiles that receive it
 rows = [                       # loader entries this plugin introduces
   { id = "dsh-cnstock-widget", name = "file:./lib/entry.js?jz=cnstock-widget" },
 ]
+
+# A bundle owns a profile of its own and composes its layers.
+[[plugin]]
+id = "dsh-tui"
+package = "@deepseek-harness-tui/dsh-tui"
+kind = "git"
+repo = "https://github.com/ccch1mneyyy/dsh-TUI.git"
+rev = "v0.20.2"
+profiles = ["dsh-tui"]
+bundle = true
 ```
 
 Fields:
@@ -112,7 +130,7 @@ Fields:
 | `version` | Required for `kind = "npm"`. |
 | `profiles` | Profiles the plugin is active in. Defaults to `[source].default_profiles`, then `["web"]`. |
 | `rows` | Loader entries. Each row needs `id` and `name`; optional `source` (`@self`, `@installed`) and `config`. |
-| `bundle` | `true` records the package in `dsh.profile.bundles` instead of writing rows. |
+| `bundle` | `true` records the package in `dsh.profile.bundles` instead of writing rows (a package that ships its own `cordis.patch.yml`, such as dsh-TUI). |
 | `enabled` | `false` keeps the plugin synced but not mounted. |
 | `origin` | Documentation only: where a fork came from. |
 
