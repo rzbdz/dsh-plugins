@@ -1,0 +1,14 @@
+{
+  "name": "dsh-plugins",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A git-managed distribution of DeepSeek Harness plugins.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test src/dsh-plugins-jzdist/test/*.test.js",
+    "doctor": "node src/dsh-plugins-jzdist/bin/dsh-jz.js doctor",
+    "sync": "node src/dsh-plugins-jzdist/bin/dsh-jz.js sync"
+  },
+  "engines": { "node": "^22.19 || >=24" },
+  "license": "MIT"
+}

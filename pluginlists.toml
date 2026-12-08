@@ -1,0 +1,36 @@
+# dsh-plugins — the JZ distribution of external DSH plugins.
+#
+# This file is the whole distribution. `dsh-jz sync` turns each entry into a
+# git checkout under ./plugins/<name>/, records the package as a `link:`
+# dependency of the profiles it lists, and writes the loader rows into those
+# profiles' cordis.patch.yml. A fresh machine needs:
+#
+#   npm install -g @deepseek-ai/dsh
+#   dsh plugin --profile web add link:<path-or-clone-of-this-repo>/src/dsh-plugins-jzdist
+#   dsh-jz sync
+#
+# To fork a plugin: point its `repo` at your fork and run `dsh-jz sync`; the
+# checkout's origin is retargeted and local commits are kept. To develop in
+# tree, edit files under ./plugins/<name>/ directly — sync uses
+# `git merge --ff-only` and never touches a dirty checkout.
+
+[source]
+id = "jzdist"
+name = "JZ DSH plugin distribution"
+url = "git@github.com:rzbdz/dsh-plugins.git"
+default_profiles = ["web"]
+
+# ---------------------------------------------------------------------------
+# dsh-cnstock-widget — A-share / index / US stock widgets for the DSH Web GUI.
+# Mounts through its own entry module; no registry patch needed.
+[[plugin]]
+id = "cnstock-widget"
+package = "dsh-cnstock-widget"
+kind = "git"
+repo = "git@github.com:rzbdz/dsh-cnstock-widget.git"
+rev = "main"
+path = "."
+profiles = ["web"]
+rows = [
+  { id = "dsh-cnstock-widget", name = "file:./lib/entry.js?jz=cnstock-widget" },
+]

@@ -1,0 +1,17 @@
+name: ci
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test src/dsh-plugins-jzdist/test/*.test.js
+      - run: node src/dsh-plugins-jzdist/bin/dsh-jz.js --help

@@ -1,0 +1,8 @@
+# Machine-local plugin checkouts: rebuilt by `dsh-jz sync`, never committed.
+plugins/
+# Included distributions ([[repo]] entries), cloned by sync.
+.repos/
+# Standard noise.
+node_modules/
+.DS_Store
+*.log

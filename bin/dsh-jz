@@ -1,0 +1,2 @@
+#!/usr/bin/env node
+import '../src/dsh-plugins-jzdist/bin/dsh-jz.js'
