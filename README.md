@@ -169,6 +169,27 @@ reports it:
 That is the intended workflow for a temporary patch. For a permanent one, commit it to your fork
 (or the upstream project) so the next machine gets it too.
 
+## What is *not* in this repository
+
+The distribution carries plugins, not machine identity. Two files in `~/.dsh` are private and stay
+out of git:
+
+| File | Holds |
+| --- | --- |
+| `~/.dsh/cordis.patch.yml` | Home-level config applied to every profile: API endpoints, model rosters, UI defaults |
+| `~/.dsh/.credentials.yaml` | The credential store, including `DEEPSEEK_API_KEY` and friends |
+
+Keep them in a private repository or a password manager. On a fresh machine, restore them
+*before* the first boot:
+
+```sh
+dsh-jz bootstrap git@github.com:rzbdz/dsh-plugins.git
+dsh-jz private import ~/path/to/private-dsh-config
+```
+
+`dsh-jz private export <dir>` copies the current ones out. Without this step, plugins work but no
+model is configured; point `DEEPSEEK_API_KEY` at an environment variable instead if you prefer.
+
 ## Multiple repositories (federation)
 
 A second distribution — an open-source one, an internal one — is a `[[repo]]` entry:

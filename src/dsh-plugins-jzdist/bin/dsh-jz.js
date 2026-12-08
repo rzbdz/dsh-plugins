@@ -17,7 +17,8 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Distribution, MANIFEST_NAME, describePlugin } from '../src/manifest.js'
@@ -56,6 +57,8 @@ Commands:
   init [dir]              Scaffold a manifest (+ .gitignore, plugins/) in dir
   add <name>              Print a [[plugin]] entry to paste into the manifest
   pin [id...]             Record each checkout's current commit as its rev
+  private export <dir>    Copy the machine-local DSH config and credentials out
+  private import <dir>    Restore them (run before the first profile boot)
   doctor                  Check dsh, pnpm, git, profiles and every checkout
   install [--profile P]   Add this distribution as a plugin of profile P
   launch [--profile P]    sync, then boot the profile (extra args pass through)
@@ -131,6 +134,7 @@ function main(argv) {
     case 'init': return cmdInit(args, flags)
     case 'add': return cmdAdd(args, flags)
     case 'pin': return cmdPin(args, flags)
+    case 'private': return cmdPrivate(args, flags)
     case 'doctor': return cmdDoctor(flags)
     case 'install': return cmdInstall(flags)
     case 'launch': return cmdLaunch(flags)
@@ -292,6 +296,43 @@ function cmdPin(args, flags) {
   if (pinned.length > 0 && flags.dryRun !== true) writeFileSync(manifestPath, text)
   for (const line of pinned) process.stdout.write(`${flags.dryRun ? '~' : '+'} ${line}\n`)
   return pinned.length > 0 ? 0 : 1
+}
+
+/**
+ * Machine-local DSH state that is deliberately *not* in this distribution:
+ * the home-level patch layer (API endpoints, model rosters) and the
+ * credential store. Both are private; keep them in a private repository or a
+ * password manager and restore them before the first boot on a new machine.
+ */
+const PRIVATE_FILES = ['cordis.patch.yml', '.credentials.yaml']
+
+function cmdPrivate(args, flags) {
+  const action = args[0]
+  const dir = args[1]
+  if (action !== 'export' && action !== 'import' || dir === undefined) {
+    process.stderr.write('usage: dsh-jz private export|import <dir>\n')
+    return 2
+  }
+  const home = dshHome()
+  const target = resolve(dir)
+  const results = []
+  for (const name of PRIVATE_FILES) {
+    const from = action === 'export' ? join(home, name) : join(target, name)
+    const to = action === 'export' ? join(target, name) : join(home, name)
+    if (!existsSync(from)) { results.push(`· ${name}: not present at ${from}`); continue }
+    if (flags.dryRun === true) { results.push(`~ ${name}: ${from} -> ${to}`); continue }
+    mkdirSync(dirname(to), { recursive: true })
+    copyFileSync(from, to)
+    if (action === 'import' && name === '.credentials.yaml') chmodSync(to, 0o600)
+    results.push(`${action === 'export' ? '+' : '+'} ${name}: ${from} -> ${to}`)
+  }
+  for (const line of results) process.stdout.write(`${line}\n`)
+  return 0
+}
+
+function dshHome() {
+  const home = process.env.DSH_HOME !== undefined && process.env.DSH_HOME.trim() !== '' ? process.env.DSH_HOME.trim() : join(homedir(), '.dsh')
+  return join(home)
 }
 
 function cmdDoctor(flags) {
