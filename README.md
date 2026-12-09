@@ -176,7 +176,7 @@ out of git:
 
 | File | Holds |
 | --- | --- |
-| `~/.dsh/cordis.patch.yml` | Home-level config applied to every profile: API endpoints, model rosters, UI defaults |
+| `~/.dsh/profiles/<name>/cordis.patch.yml` | Model endpoints and UI settings for that profile (the settings editor writes here) |
 | `~/.dsh/.credentials.yaml` | The credential store, including `DEEPSEEK_API_KEY` and friends |
 
 Keep them in a private repository or a password manager. On a fresh machine, restore them
@@ -187,8 +187,13 @@ dsh-jz bootstrap git@github.com:rzbdz/dsh-plugins.git
 dsh-jz private import ~/path/to/private-dsh-config
 ```
 
-`dsh-jz private export <dir>` copies the current ones out. Without this step, plugins work but no
-model is configured; point `DEEPSEEK_API_KEY` at an environment variable instead if you prefer.
+`dsh-jz private export <dir>` copies them out; `private import` merges them back above the
+distribution's managed block. Without this step, plugins work but no model is configured; point
+`DEEPSEEK_API_KEY` at an environment variable instead if you prefer.
+
+**Do not pin `llm-*`, `agent-default-model` or `ui-settings-general` in `~/.dsh/cordis.patch.yml`.**
+The settings editor refuses to write any field a home-level patch overrides, so the Models page
+reports "cannot save" and the UI becomes read-only. Keep those in the profile layer.
 
 ## Multiple repositories (federation)
 

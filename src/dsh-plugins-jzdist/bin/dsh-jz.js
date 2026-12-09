@@ -22,7 +22,7 @@ import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Distribution, MANIFEST_NAME, describePlugin } from '../src/manifest.js'
-import { appendPatchBlock, apply, dshVersion, dshProfilesDir, hasCommand, machinePluginsDir, plan, renderPlan } from '../src/apply.js'
+import { appendPatchBlock, apply, dshVersion, dshProfilesDir, hasCommand, machinePluginsDir, mergePrivatePatch, plan, renderPlan } from '../src/apply.js'
 import { loadFederation } from '../src/federation.js'
 import { bootstrap } from '../src/bootstrap.js'
 
@@ -305,6 +305,8 @@ function cmdPin(args, flags) {
  * password manager and restore them before the first boot on a new machine.
  */
 const PRIVATE_FILES = ['cordis.patch.yml', '.credentials.yaml']
+/** The profile patch layer stores the rows `private export` writes out. */
+const PROFILE_PATCH_FILENAME = 'cordis.patch.yml'
 
 function cmdPrivate(args, flags) {
   const action = args[0]
@@ -317,14 +319,38 @@ function cmdPrivate(args, flags) {
   const target = resolve(dir)
   const results = []
   for (const name of PRIVATE_FILES) {
-    const from = action === 'export' ? join(home, name) : join(target, name)
-    const to = action === 'export' ? join(target, name) : join(home, name)
+    if (name === 'cordis.patch.yml' && action === 'import') {
+      // Model/UI settings must live in a *profile* layer: the settings editor
+      // refuses to write a field that a home-level patch overrides. The saved
+      // layer is merged into the profile that boots the GUI, above the
+      // distribution's managed block.
+      const profile = flags.profile ?? process.env.DSH_JZ_PROFILE ?? 'web'
+      const from = join(target, name)
+      const to = join(home, 'profiles', profile, PROFILE_PATCH_FILENAME)
+      if (!existsSync(from)) { results.push(`· ${name}: not present at ${from}`); continue }
+      if (flags.dryRun === true) { results.push(`~ ${name}: merge ${from} into ${to}`); continue }
+      mkdirSync(dirname(to), { recursive: true })
+      const live = existsSync(to) ? readFileSync(to, 'utf8') : '[]\n'
+      const merged = mergePrivatePatch(live, readFileSync(from, 'utf8'))
+      writeFileSync(to, merged)
+      results.push(`+ ${name}: merged root rows from ${from} into profile "${profile}"`)
+      continue
+    }
+    // Model/UI rows live in the profile layer (a home layer would make the
+    // settings editor read-only); credentials live in the home directory.
+    const profile = flags.profile ?? process.env.DSH_JZ_PROFILE ?? 'web'
+    const from = action !== 'export'
+      ? join(target, name)
+      : name === 'cordis.patch.yml' ? join(home, 'profiles', profile, PROFILE_PATCH_FILENAME) : join(home, name)
+    const to = action === 'export'
+      ? join(target, name)
+      : name === 'cordis.patch.yml' ? join(home, 'profiles', profile, PROFILE_PATCH_FILENAME) : join(home, name)
     if (!existsSync(from)) { results.push(`· ${name}: not present at ${from}`); continue }
     if (flags.dryRun === true) { results.push(`~ ${name}: ${from} -> ${to}`); continue }
     mkdirSync(dirname(to), { recursive: true })
     copyFileSync(from, to)
     if (action === 'import' && name === '.credentials.yaml') chmodSync(to, 0o600)
-    results.push(`${action === 'export' ? '+' : '+'} ${name}: ${from} -> ${to}`)
+    results.push(`+ ${name}: ${from} -> ${to}`)
   }
   for (const line of results) process.stdout.write(`${line}\n`)
   return 0

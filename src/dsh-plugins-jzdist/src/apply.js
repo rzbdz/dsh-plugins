@@ -659,3 +659,23 @@ export function isEmptyPatchLayer(text) {
     return trimmed === '' || trimmed === '[]' || trimmed.startsWith('#')
   })
 }
+
+/**
+ * Merge a saved private patch layer into a live one.
+ *
+ * Rows from `incoming` are placed before the distribution's managed block;
+ * anything after that block (the jz-dist row) stays as the live file has it,
+ * so a restore never relocates the plugin that performs the restore.
+ */
+export function mergePrivatePatch(live, incoming) {
+  const cut = (text) => {
+    const at = text.indexOf('# dsh-plugins-jzdist: the distribution plugin itself')
+    return at === -1 ? [text, ''] : [text.slice(0, at), text.slice(at)]
+  }
+  const [incomingHead] = cut(incoming)
+  const [, liveTail] = cut(live)
+  const body = incomingHead.replace(/^# Your patch layer[\s\S]*?\n\n/, '').trim()
+  if (body === '' || body === '[]') return live
+  if (live.includes(body)) return live
+  return `${body}\n\n${liveTail.trimStart()}`
+}
